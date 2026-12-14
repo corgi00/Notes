@@ -1,0 +1,29 @@
+import pathlib
+from presidio_analyzer import AnalyzerEngine, PatternRecognizer, Pattern
+from presidio_analyzer.nlp_engine import NlpEngineProvider
+from presidio_anonymizer import AnonymizerEngine
+
+nlp = NlpEngineProvider(nlp_configuration={
+    "nlp_engine_name": "spacy",
+    "models": [{"lang_code": "ja", "model_name": "ja_core_news_lg"}],
+}).create_engine()
+analyzer = AnalyzerEngine(nlp_engine=nlp, supported_languages=["ja"])
+
+# 日本电话号码、邮箱、指定人名
+reg = analyzer.registry
+reg.add_recognizer(PatternRecognizer(supported_entity="PHONE_NUMBER", supported_language="ja",
+    patterns=[Pattern("jp_phone", r"0\d{1,4}-?\d{1,4}-?\d{4}", 0.6)]))
+reg.add_recognizer(PatternRecognizer(supported_entity="EMAIL_ADDRESS", supported_language="ja",
+    patterns=[Pattern("email", r"[\w.+-]+@[\w-]+\.[\w.-]+", 0.8)]))
+reg.add_recognizer(PatternRecognizer(supported_entity="PERSON", supported_language="ja",
+    deny_list=["山田", "佐藤"]))  # 换成实际的人名
+
+anonymizer = AnonymizerEngine()
+
+for f in pathlib.Path("input").glob("*.md"):
+    text = f.read_text(encoding="utf-8")
+    results = analyzer.analyze(text=text, language="ja")
+    for r in results:  # 打印识别到了什么，方便检查
+        print(f.name, r.entity_type, text[r.start:r.end], round(r.score, 2))
+    out = anonymizer.anonymize(text=text, analyzer_results=results)
+    pathlib.Path("output", f.name).write_text(out.text, encoding="utf-8")
